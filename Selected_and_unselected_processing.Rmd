@@ -1,0 +1,1226 @@
+---
+title: "Unselected_and_selected_Processing"
+output: html_document
+date: "2026-02-25"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+
+```{r imports }
+library(dplyr)
+
+
+library(Seurat)
+library(patchwork)
+
+# Load the unselected dataset
+unselected.data <- Read10X(data.dir = '~/Documents/CSD/Nichols Lab/Aim 1/filtered_feature_bc_matrix_unselected')
+unselected.data
+# Initialig ze the Seurat object with the raw (non-normalized data).
+unselected.so <- CreateSeuratObject(idents = unselected.data, # data
+                                    project = "unselected", # dataname
+                                    min.cells = 3, # minimum number of cells filter
+                                    min.features = 200, # minimum number of features filter (feature is a gene)
+                                    names.field = 2, 
+                                    names.delim = "-") 
+rm(unselected.data)
+
+unselected.so
+unselected.so <- RenameIdents(object = unselected.so, "1"="Wild Type ", "2"="Mutant")
+unselected.so
+unselected.so@meta.data['treatment'] <- Idents(unselected.so)
+View(unselected.so@meta.data)
+
+```
+
+```{r imports }
+# Redo with selected 
+
+# Load the selected dataset
+selected.data <- Read10X(data.dir = '~/Documents/CSD/Nichols Lab/Aim 1/filtered_feature_bc_matrix_selected')
+selected.data
+# Initialig ze the Seurat object with the raw (non-normalized data).
+selected.so <- CreateSeuratObject(counts = selected.data, # data
+                                    project = "unselected", # dataname
+                                    min.cells = 3, # minimum number of cells filter
+                                    min.features = 200, # minimum number of features filter (feature is a gene)
+                                    names.field = 2, 
+                                    names.delim = "-") 
+rm(selected.data)
+
+selected.so
+selected.so <- RenameIdents(object = selected.so, "1"="Low_WT", "2"="Low_M", "3"="High_WT", "4"="High_M")
+selected.so
+selected.so@meta.data['treatment'] <- Idents(selected.so)
+View(selected.so@meta.data)
+
+```
+
+### Import data and walk through Satija lab basic filtering and UMAP construction 
+
+```{r filtering and graphs}
+# filter out mitochondrial DNA
+
+unselected.so[["percent.mt"]] <- PercentageFeatureSet(unselected.so, pattern = "^mt-")
+
+# look at different features
+VlnPlot(unselected.so, features = c("nFeature_RNA", "nCount_RNA", "percent.mt"), ncol = 3)
+
+# plot features in relation to eachother 
+plot1 <- FeatureScatter(unselected.so, feature1 = "nCount_RNA", feature2 = "percent.mt")
+plot2 <- FeatureScatter(unselected.so, feature1 = "nCount_RNA", feature2 = "nFeature_RNA")
+
+plot1 + plot2
+
+
+#We filter cells that have unique feature counts over 5000 or less than 500, We filter cells that have >10% mitochondrial counts
+unselected.so <- subset(unselected.so, subset = nFeature_RNA > 800 & nFeature_RNA < 6500 & percent.mt < 4 & nCount_RNA >500 & nCount_RNA< 37000)
+
+VlnPlot(unselected.so, features = c("nFeature_RNA", "nCount_RNA", "percent.mt"), ncol = 3)
+
+
+# plot features in relation to eachother 
+plot1 <- FeatureScatter(unselected.so, feature1 = "nCount_RNA", feature2 = "percent.mt")
+plot2 <- FeatureScatter(unselected.so, feature1 = "nCount_RNA", feature2 = "nFeature_RNA")
+
+plot1 + plot2
+
+#Normalize the data 
+
+unselected.so <- NormalizeData(unselected.so, normalization.method = "LogNormalize", scale.factor = 10000)
+
+#find variable features
+unselected.so <- FindVariableFeatures(unselected.so, selection.method = "vst", nfeatures = 2000)
+
+# Identify the 10 most highly variable genes
+top10 <- head(VariableFeatures(unselected.so), 10)
+top10
+
+# plot variable features with and without labels
+plot1 <- VariableFeaturePlot(unselected.so)
+plot2 <- LabelPoints(plot = plot1, points = top10, repel = TRUE)
+plot1 + plot2
+
+```
+
+```{r filtering and graphs}
+# Repet on selected 
+
+# filter out mitochondrial DNA
+
+selected.so[["percent.mt"]] <- PercentageFeatureSet(selected.so, pattern = "^mt-")
+
+# look at different features
+VlnPlot(selected.so, features = c("nFeature_RNA", "nCount_RNA", "percent.mt"), ncol = 3)
+
+# plot features in relation to eachother 
+s_plot1 <- FeatureScatter(selected.so, feature1 = "nCount_RNA", feature2 = "percent.mt")
+s_plot2 <- FeatureScatter(selected.so, feature1 = "nCount_RNA", feature2 = "nFeature_RNA")
+
+s_plot1 + s_plot2
+
+
+#We filter cells that have unique feature counts over 5000 or less than 500, We filter cells that have >10% mitochondrial counts
+selected.so <- subset(selected.so, subset = nFeature_RNA > 800 & nFeature_RNA < 6500 & percent.mt < 4 & nCount_RNA >500 & nCount_RNA< 37000)
+
+## bring mt down to 5 feature up to 8000? check  nCount filter out things over 40000 and under 200
+
+VlnPlot(selected.so, features = c("nFeature_RNA", "nCount_RNA", "percent.mt"), ncol = 3)
+
+
+# plot features in relation to eachother 
+s_plot1 <- FeatureScatter(selected.so, feature1 = "nCount_RNA", feature2 = "percent.mt")
+s_plot2 <- FeatureScatter(selected.so, feature1 = "nCount_RNA", feature2 = "nFeature_RNA")
+
+s_plot1 + s_plot2
+
+#Normalize the data 
+
+selected.so <- NormalizeData(selected.so, normalization.method = "LogNormalize", scale.factor = 10000)
+
+#find variable features
+selected.so <- FindVariableFeatures(selected.so, selection.method = "vst", nfeatures = 2000)
+
+# Identify the 10 most highly variable genes
+top10 <- head(VariableFeatures(selected.so), 10)
+top10
+
+# plot variable features with and without labels
+s_plot1 <- VariableFeaturePlot(selected.so)
+s_plot2 <- LabelPoints(plot = s_plot1, points = top10, repel = TRUE)
+s_plot1 + s_plot2
+
+```
+
+
+### Make UMAP out of data and check out clusters
+
+```{r clustering and making UMAP}
+#Run on unselected 
+
+#Scale data for future PCA 
+all.genes <- rownames(unselected.so)
+unselected.so <- ScaleData(unselected.so, features = all.genes)
+unselected.so
+
+#linear dimensional reduction 
+unselected.so <- RunPCA(unselected.so, features = VariableFeatures(object = unselected.so))
+print(unselected.so[["pca"]], dims = 1:5, nfeatures = 5)
+DimPlot(unselected.so, reduction = "pca")
+DimHeatmap(unselected.so, dims = 1, cells = 500, balanced = TRUE)
+
+ElbowPlot(unselected.so)
+
+unselected.so <- FindNeighbors(unselected.so, dims = 1:10)
+
+unselected.so <- FindClusters(unselected.so, resolution = 0.2)
+
+unselected.so <- RunUMAP(unselected.so, dims = 1:10)
+
+
+
+DimPlot(unselected.so, reduction = "umap", split.by = "treatment")
+
+unselected.markers <- FindAllMarkers(unselected.so, only.pos = TRUE, min.pct = 0.25, logfc.threshold = 0.25)
+
+unselected.so@meta.data$treatment
+
+unselected.markers %>% group_by(cluster) %>% slice_max(n = 20, order_by = avg_log2FC)
+
+nrow(unselected.markers)
+unselected.markers
+
+View(unselected.so@meta.data)
+
+FeaturePlot(unselected.so, features = c('dlx5a'))
+
+
+
+```
+
+```{r clustering and making UMAP}
+#Run on selected 
+
+#Scale data for future PCA 
+all.genes <- rownames(selected.so)
+selected.so <- ScaleData(selected.so, features = all.genes)
+selected.so
+
+#linear dimensional reduction 
+selected.so <- RunPCA(selected.so, features = VariableFeatures(object = selected.so))
+print(selected.so[["pca"]], dims = 1:5, nfeatures = 5)
+DimPlot(selected.so, reduction = "pca")
+DimHeatmap(selected.so, dims = 1, cells = 500, balanced = TRUE)
+
+ElbowPlot(selected.so)
+
+selected.so <- FindNeighbors(selected.so, dims = 1:10)
+
+selected.so <- FindClusters(selected.so, resolution = 0.2)
+
+selected.so <- RunUMAP(selected.so, dims = 1:10)
+
+
+
+DimPlot(selected.so, reduction = "umap", split.by = "treatment")
+
+selected.markers <- FindAllMarkers(selected.so, only.pos = TRUE, min.pct = 0.25, logfc.threshold = 0.25)
+
+selected.so@meta.data$treatment
+
+selected.markers %>% group_by(cluster) %>% slice_max(n = 20, order_by = avg_log2FC)
+
+nrow(selected.markers)
+selected.markers
+
+View(selected.so@meta.data)
+
+FeaturePlot(selected.so, features = c('dlx5a'))
+
+
+
+```
+
+
+### How to filter out cell cycle genes because there are cell cycle clusters (example using mouse genes)
+
+```{r cell cycle genes filter}
+
+# download the cell cycle gene list
+exp.mat <- read.table(file = "cell_cycle_vignette_files/nestorawa_forcellcycle_expressionMatrix.txt", header = TRUE, 
+    as.is = TRUE, row.names = 1)
+
+# A list of cell cycle markers, from Tirosh et al, 2015, is loaded with Seurat.  We can
+# segregate this list into markers of G2/M phase and markers of S phase
+s.genes <- cc.genes$s.genes
+g2m.genes <- cc.genes$g2m.genes
+
+# Create our Seurat object and complete the initalization steps
+marrow <- CreateSeuratObject(counts = exp.mat)
+marrow <- NormalizeData(marrow)
+marrow <- FindVariableFeatures(marrow, selection.method = "vst")
+marrow <- ScaleData(marrow, features = rownames(marrow))
+
+marrow <- RunPCA(marrow, features = VariableFeatures(marrow), ndims.print = 6:10, nfeatures.print = 10)
+DimPlot(marrow1) 
+
+marrow <- CellCycleScoring(marrow, s.features = s.genes, g2m.features = g2m.genes, set.ident = TRUE)
+
+# view cell cycle scores and phase assignments
+head(marrow[[]])
+
+
+# regress out cell cycle genes
+marrow <- ScaleData(marrow, vars.to.regress = c("S.Score", "G2M.Score", "nCount_RNA", "nFeature_RNA", "percent.mt"), features = rownames(marrow))
+
+marrow <- RunPCA(marrow, features = c(s.genes, g2m.genes))
+marrow1 <- RunPCA(marrow, features = c(s.genes, g2m.genes))
+DimPlot(marrow1)
+
+
+```
+
+```{r cell cycle regression}
+#Load in lists of zebrafish cell cycle genes
+s.genes.zfish <- readLines("Cell_Cycle_Regression/S.DanioGenes.txt")
+g2m.genes.zfish <- readLines("Cell_Cycle_Regression/G2M.DanioGenes.new.txt")
+
+
+unselected.so <- FindVariableFeatures(unselected.so, selection.method = "vst")
+unselected.so <- ScaleData(unselected.so, features = rownames(unselected.so))
+
+unselected.so <- CellCycleScoring(unselected.so, s.features = s.genes.zfish, g2m.features = g2m.genes.zfish, set.ident = TRUE)
+
+unselected.so1 <- ScaleData(unselected.so, vars.to.regress = c("S.Score", "G2M.Score", "nCount_RNA", "nFeature_RNA", "percent.mt"), features = VariableFeatures(unselected.so))
+
+## Can add nCount and nFeature por percent mt as variables to regress to get rid of icky clusters 
+
+pre <- RunPCA(unselected.so, features = c(s.genes.zfish, g2m.genes.zfish))
+regressed <- RunPCA(unselected.so1, features = c(s.genes.zfish, g2m.genes.zfish))
+DimPlot(pre)
+DimPlot(unselected.so1,reduction = 'umap', group.by = "Phase", split.by = "treatment")
+
+DimPlot(selected.so1,reduction = 'umap', group.by = "Phase", split.by = "treatment")
+
+
+```
+
+
+
+```{r cell cycle regression}
+#cell cycle regression selected 
+#Load in lists of zebrafish cell cycle genes
+s.genes.zfish <- readLines("Cell_Cycle_Regression/S.DanioGenes.txt")
+g2m.genes.zfish <- readLines("Cell_Cycle_Regression/G2M.DanioGenes.new.txt")
+
+
+selected.so <- FindVariableFeatures(selected.so, selection.method = "vst")
+selected.so <- ScaleData(selected.so, features = rownames(selected.so))
+
+selected.so <- CellCycleScoring(selected.so, s.features = s.genes.zfish, g2m.features = g2m.genes.zfish, set.ident = TRUE)
+
+selected.so1 <- ScaleData(selected.so, vars.to.regress = c("S.Score", "G2M.Score", "nCount_RNA", "nFeature_RNA", "percent.mt"), features = VariableFeatures(selected.so))
+
+### "tuba5", 'tubb4b', 'ENSDARG00000082753', 'ENSDARG00000096403', 'ENSDARG00000080337', 'ENSDARG00000116076','ENSDARG00000089382', 'ENSDARG00000115988', 'ENSDARG00000115978', 'ENSDARG00000051735', 'ENSDARG00000086591', 'ENSDARG00000109458'
+
+pre_sel <- RunPCA(selected.so, features = c(s.genes.zfish, g2m.genes.zfish))
+regressed_sel <- RunPCA(selected.so1, features = c(s.genes.zfish, g2m.genes.zfish))
+DimPlot(pre_sel)
+DimPlot(regressed_sel)
+
+
+
+```
+
+
+### Rerun UMAP after cell cycle regression 
+
+```{r}
+set.seed(12)
+
+
+ElbowPlot(unselected.so1)
+unselected.so1 <- RunPCA(unselected.so1)
+
+unselected.so1 <- FindNeighbors(unselected.so1, dims = 1:20)
+
+unselected.so1 <- FindClusters(unselected.so1, resolution = 0.3)
+
+unselected.so1 <- RunUMAP(unselected.so1, dims = 1:20, seed.use = 12)
+
+
+
+DimPlot(unselected.so1, reduction = "umap")
+
+unselected.markers.reg <- FindAllMarkers(unselected.so1, only.pos = TRUE, min.pct = 0.25, logfc.threshold = 0.25)
+
+unselected.markers.reg %>% group_by(cluster) %>% slice_max(n = 20, order_by = avg_log2FC)
+
+
+DimPlot(unselected.so1, group.by = "seurat_clusters", split.by = 'treatment')
+FeaturePlot(unselected.so1, features = 'hand2')
+
+### paused here
+
+oldClusteridents_unsel <- c("0", "1", "2", "3", '4', '5', '6', '7', '8', '9',"10")
+custom_labels_unsel <- c('Dorsal arch 1', 'Frontonasal 1', 'Frontonasal 2', 'Ventral arches 1 & 2', 'Dorsal arch 2', 'Posterior arches', 'Arch 1 Frontonasal boundary', 'Neuronal', 'Skin', 'Pigment', "Pigment")
+
+unselected.so1@meta.data$seurat_clusters <- plyr::mapvalues(x = unselected.so1@meta.data$seurat_clusters, from = oldClusteridents_unsel, to = custom_labels_unsel)
+
+names(custom_labels_unsel) <- levels(unselected.so1)
+unselected.so1 <- RenameIdents(unselected.so1, custom_labels_unsel)
+
+unselected.so1$arch_group <- Idents(unselected.so1)
+levels(unselected.so1$arch_group) <- list("anterior_arches" = c("Dorsal arch 1", "Dorsal arch 2", "Ventral arches 1 & 2"))
+                                    
+                                    
+FeaturePlot(unselected.so1$arch_group, features = c('ENSDARG00000096403'), split.by = 'treatment')
+
+Idents(unselected.so1) <- "seurat_clusters"
+
+VlnPlot(unselected.so1, features = c('dlx5a'), same.y.lims = TRUE, split.by = 'treatment', pt.size = 0.005)
+
+VlnPlot(unselected.so1, features = c('dlx5a', "mef2ca", "mef2cb", "mef2d", "mef2aa", "mef2b"), same.y.lims = TRUE, split.by = 'treatment', group.by = "arch_group", pt.size = 0.005)
+
+
+
+DimPlot(unselected.so1, group.by = "arch_group", split.by = 'treatment')
+DimPlot(unselected.so1, reduction = "umap", cols = c("Dorsal arch 2" = '#FF68A1'))
+my_cols <- c('Dorsal arch 1'= '#F8766D', 'Frontonasal 1' = '#CD9600', 'Frontonasal 2' = '#7CAE00', 'Ventral arches 1 & 2' = '#00C19A', 'Dorsal arch 2' = '#E68613', 'Posterior arches' = '#0CB702', 'Arch 1 Frontonasal boundary' = '#00B8E7', 'Neuronal' = '#C77CFF', 'Skin' = '#FF61CC', 'Pigment'= '#FF68A1')
+DimPlot(unselected.so1, group.by = "seurat_clusters", split.by = 'treatment', cols = my_cols)
+
+
+Idents(unselected.so1) <- "seurat_clusters"
+regressed <- RunPCA(unselected.so1, features = c(s.genes.zfish, g2m.genes.zfish))
+DimPlot(regressed, split.by = 'treatment')
+
+
+unselected.arch <- subset(unselected.so1, idents = c("Dorsal arch 1", "Dorsal arch 2", "Ventral arches 1 & 2"))
+VlnPlot(unselected.arch, features = c('mef2b'), same.y.lims = TRUE, group.by = 'treatment')
+```
+
+
+Selected clustering 
+
+```{r}
+set.seed(20)
+
+
+ElbowPlot(selected.so1)
+selected.so1 <- RunPCA(selected.so1)
+
+selected.so1 <- FindNeighbors(selected.so1, dims = 1:20)
+
+selected.so1 <- FindClusters(selected.so1, resolution = 0.35)
+
+selected.so1 <- RunUMAP(selected.so1, dims = 1:20, seed.use = 20)
+
+
+
+DimPlot(selected.so1, reduction = "umap")
+
+DimPlot(selected.so1, group.by = "seurat_clusters", split.by = 'treatment')
+
+selected.markers.reg <- FindAllMarkers(selected.so1, only.pos = TRUE, min.pct = 0.25, logfc.threshold = 0.25)
+
+
+selected.markers.reg %>% group_by(cluster) %>% slice_max(n = 20, order_by = avg_log2FC)
+
+
+write.csv(selected.markers.reg, 'selected_cluster_markers.csv')
+
+DimPlot(selected.so1, group.by = "seurat_clusters", split.by = 'treatment')
+
+FeaturePlot(selected.so1, features = c('percent.mt'))
+
+oldClusteridents_sel <- c("0", "1", "2", "3", '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14')
+custom_labels_sel <- c('Dorsal arch 1', 'Dorsal arch 2', 'Frontonasal 1', 'Frontonasal 2', 'Posterior arches', 'Ventral arches 1 & 2', 'Arch 1 Frontonasal boundary', 'Ventral arches 1 & 2', 'Pigment', 'Ventral arches 1 & 2', 'Neuronal', 'Frontonasal 2','Skin', 'Neuronal', 'Blood')
+selected.so1@meta.data$seurat_clusters <- plyr::mapvalues(x = selected.so1@meta.data$seurat_clusters, from = oldClusteridents_sel, to = custom_labels_sel)
+
+names(custom_labels_sel) <- levels(selected.so1)
+selected.so1 <- RenameIdents(selected.so1, custom_labels_sel)
+DimPlot(selected.so1, group.by = "seurat_clusters", split.by = 'treatment')
+
+
+
+
+VlnPlot(selected.so1, features = c('dlx5a'), same.y.lims = TRUE, split.by = 'treatment', group.by = "seurat_clusters", pt.size = 0.005)
+
+
+
+FeaturePlot(selected.so1, features = c('gata5'), split.by = 'treatment')
+
+Idents(selected.so1) <- "seurat_clusters"
+
+VlnPlot(selected.so1, features = c('mef2cb'), same.y.lims = TRUE, split.by = 'seurat_clusters')
+
+number_perCluster.sel<- table(selected.so1@meta.data$seurat_clusters, 
+                          selected.so1@meta.data$treatment)
+
+number_perCluster.sel
+
+selected.so1$arch_group <- Idents(selected.so1)
+levels(selected.so1$arch_group) <- list("anterior_arches" = c("Dorsal arch 1", "Dorsal arch 2", "Ventral arches 1 & 2"))
+
+
+selected.arch <- subset(selected.so1, idents = c("Dorsal arch 1", "Dorsal arch 2", "Ventral arches 1 & 2"))
+
+VlnPlot(selected.so1, features = c('dlx5a', "hand2", 'mef2cb'), same.y.lims = TRUE, split.by = 'treatment', group.by = "arch_group", pt.size = 0)
+
+VlnPlot(selected.arch, features = c('mef2cb'), same.y.lims = TRUE, group.by = 'treatment')
+
+### Find DEGs in arches high vs low wt
+
+Idents(selected.arch) <- "treatment"
+de_genes_wt_arch <- FindMarkers(
+  selected.arch,
+  ident.1 = "Low_WT",     # condition of interest
+  ident.2 = "High_WT",     # reference condition
+  logfc.threshold = 0.2,  # minimum log2 fold change to test
+  min.pct = 0.02,           # genes expressed in at least 10% of cells
+  test.use = "wilcox"      # default test (can use "MAST", "DESeq2", etc.)
+)
+head(de_genes_wt_arch)
+library(ggplot2)
+library(ggrepel)
+
+
+de_genes_wt_arch$gene <- rownames(de_genes_wt_arch)
+head(de_genes_wt_arch)
+top_genes_wt_arch <- de_genes_wt_arch %>%
+  arrange(p_val_adj) %>%
+  head(20) 
+
+head(top_genes_wt_arch)
+write.csv(de_genes_wt_arch, 'selected_degs_wt_arch.csv')
+
+write.csv(de_genes_wt_arch, 'selected_degs_wt_arch.csv')
+
+ggplot(de_genes_wt_arch, aes(x = avg_log2FC, y = -log10(p_val_adj))) +
+  geom_point(aes(color = p_val_adj < 0.05 & abs(avg_log2FC) > 0.5)) +
+  scale_color_manual(values = c("grey", "red")) +
+  theme_minimal() +
+   geom_text_repel(
+    data = top_genes_wt_arch,
+    aes(label = gene),
+    size = 3,
+    max.overlaps = 20
+  ) +
+  labs(
+    x = "Average log2 fold change",
+    y = "-log10(Adjusted p-value)",
+    title = "Volcano plot: High vs Low WT arch"
+  )
+
+
+### Find DEGs in low vs high m arches 
+Idents(selected.arch) <- "treatment"
+de_genes_m_arch <- FindMarkers(
+  selected.arch,
+  ident.1 = "Low_M",     # condition of interest
+  ident.2 = "High_M",     # reference condition
+  logfc.threshold = 0.2,  # minimum log2 fold change to test
+  min.pct = 0.05,           # genes expressed in at least 10% of cells
+  test.use = "wilcox"      # default test (can use "MAST", "DESeq2", etc.)
+)
+head(de_genes_m_arch)
+library(ggplot2)
+library(ggrepel)
+
+
+de_genes_m_arch$gene <- rownames(de_genes_m_arch)
+head(de_genes_m_arch)
+top_genes_m_arch <- de_genes_m_arch %>%
+  arrange(p_val_adj) %>%
+  head(20) 
+
+head(top_genes_m_arch)
+write.csv(de_genes_m_arch, 'selected_degs_m_arch.csv')
+
+ggplot(de_genes_m_arch, aes(x = avg_log2FC, y = -log10(p_val_adj))) +
+  geom_point(aes(color = p_val_adj < 0.05 & abs(avg_log2FC) > 0.5)) +
+  scale_color_manual(values = c("grey", "red")) +
+  theme_minimal() +
+   geom_text_repel(
+    data = top_genes_m_arch,
+    aes(label = gene),
+    size = 3,
+    max.overlaps = 20
+  ) +
+  labs(
+    x = "Average log2 fold change",
+    y = "-log10(Adjusted p-value)",
+    title = "Volcano plot: High vs Low M arch"
+  )
+
+###Find DEGs in high vs low wt 
+
+Idents(selected.so1) <- "treatment"
+de_genes_wt <- FindMarkers(
+  selected.so1,
+  ident.1 = "Low_WT",     # condition of interest
+  ident.2 = "High_WT",     # reference condition
+  logfc.threshold = 0.25,  # minimum log2 fold change to test
+  min.pct = 0.1,           # genes expressed in at least 10% of cells
+  test.use = "wilcox"      # default test (can use "MAST", "DESeq2", etc.)
+)
+head(de_genes_wt)
+library(ggplot2)
+library(ggrepel)
+
+
+de_genes_wt$gene <- rownames(de_genes_wt)
+head(de_genes_wt)
+top_genes_wt <- de_genes_wt %>%
+  arrange(p_val_adj) %>%
+  head(20) 
+
+head(top_genes_wt)
+write.csv(de_genes_wt, 'selected_degs_wt.csv')
+
+ggplot(de_genes_wt, aes(x = avg_log2FC, y = -log10(p_val_adj))) +
+  geom_point(aes(color = p_val_adj < 0.05 & abs(avg_log2FC) > 0.5)) +
+  scale_color_manual(values = c("grey", "red")) +
+  theme_minimal() +
+   geom_text_repel(
+    data = top_genes_wt,
+    aes(label = gene),
+    size = 3,
+    max.overlaps = 20
+  ) +
+  labs(
+    x = "Average log2 fold change",
+    y = "-log10(Adjusted p-value)",
+    title = "Volcano plot: High vs Low WT"
+  )
+
+de_genes_m <- FindMarkers(
+  selected.so1,
+  ident.1 = "Low_M",     # condition of interest
+  ident.2 = "High_M",     # reference condition
+  logfc.threshold = 0.25,  # minimum log2 fold change to test
+  min.pct = 0.1,           # genes expressed in at least 10% of cells
+  test.use = "wilcox"      # default test (can use "MAST", "DESeq2", etc.)
+)
+head(de_genes_m)
+library(ggplot2)
+library(ggrepel)
+
+
+de_genes_m$gene <- rownames(de_genes_m)
+head(de_genes_m)
+top_genes_m <- de_genes_m %>%
+  arrange(p_val_adj) %>%
+  head(20) 
+
+head(top_genes_m)
+write.csv(de_genes_m_arch, 'selected_degs_m.csv')
+
+ggplot(de_genes_m, aes(x = avg_log2FC, y = -log10(p_val_adj))) +
+  geom_point(aes(color = p_val_adj < 0.05 & abs(avg_log2FC) > 0.5)) +
+  scale_color_manual(values = c("grey", "red")) +
+  theme_minimal() +
+   geom_text_repel(
+    data = top_genes_m,
+    aes(label = gene),
+    size = 3,
+    max.overlaps = 20
+  ) +
+  labs(
+    x = "Average log2 fold change",
+    y = "-log10(Adjusted p-value)",
+    title = "Volcano plot: High vs Low M arch"
+  )
+
+VlnPlot(selected.arch, features = c('hsp90b1'), same.y.lims = TRUE, group.by = 'treatment', idents = c('Low_M', 'High_M'))
+
+
+
+## use get assay data to make a  matrix filter to feature of interest like mef2cb expression above or below certain threshold, can do stats, downselect to get equal numbers use sample to whatever has lowest number of cells   
+
+## look at coexpression of paralogs with mef2ca in WTs look into correlation assays to quantify differences in coexpression 
+
+## move into geomviolin instead of seurat violin 
+
+## fGSEA GO or IPA (need to pay for but 9th floor seq core has access), infer pathway activation based on expression of mulitple genes at a time. what you need is list of DEGs with fold change  
+
+#can regress out percent of mitchondria/features/rna
+
+FeaturePlot(selected.so1, features = 'mef2ca')
+
+vp1 <- VlnPlot(selected.arch, features = c('hsp90b1'), same.y.lims = TRUE, group.by = 'treatment', idents = c('Low_M', 'High_M'), pt.size = 0)
+
+vp2 <- VlnPlot(selected.arch, features = c('hspa4b'), same.y.lims = TRUE, group.by = 'treatment', idents = c('Low_M', 'High_M'), pt.size = 0)
+
+vp3 <- VlnPlot(selected.arch, features = c('hspa8'), same.y.lims = TRUE, group.by = 'treatment', idents = c('Low_M', 'High_M'), pt.size = 0)
+
+vp4 <- VlnPlot(selected.arch, features = c( 'hspd1'), same.y.lims = TRUE, group.by = 'treatment', idents = c('Low_M', 'High_M'), pt.size = 0)
+
+vp5 <- VlnPlot(selected.arch, features = c('hspa9'), same.y.lims = TRUE, group.by = 'treatment', idents = c('Low_M', 'High_M'), pt.size = 0)
+
+vp1+vp2+vp3+vp4+vp5
+
+low_wt_so <- subset(selected.so1, subset = treatment == "Low_WT")
+
+high_wt_so <- subset(selected.so1, subset = treatment == "High_WT")
+
+low_m_so <- subset(selected.so1, subset = treatment == "Low_M")
+
+high_m_so <- subset(selected.so1, subset = treatment == "High_M")
+
+sum(GetAssayData(object = low_wt_so, slot = "data")["mef2ca", ] > 0 & GetAssayData(object = low_wt_so, slot = "data")["mef2cb", ] > 0 ) 
+
+sum(GetAssayData(object = low_wt_so, slot = "data")["mef2ca", ] > 0 & GetAssayData(object = low_wt_so, slot = "data")["fli1", ] > 0 )/nrow(low_wt_so@meta.data)
+
+sum(GetAssayData(object = high_wt_so, slot = "data")["mef2ca", ] > 0 & GetAssayData(object = high_wt_so, slot = "data")["fli1", ] > 0 )/nrow(high_wt_so@meta.data)
+
+
+sum(GetAssayData(object = low_wt_so, slot = "data")["mef2ca", ] > 0 & GetAssayData(object = low_wt_so, slot = "data")["mef2aa", ] > 0 )/sum(GetAssayData(object = low_wt_so, slot = "data")["mef2ca", ] > 0)
+
+sum(GetAssayData(object = high_wt_so, slot = "data")["mef2ca", ] > 0 & GetAssayData(object = high_wt_so, slot = "data")["mef2aa", ] > 0 )/ sum(GetAssayData(object = high_wt_so, slot = "data")["mef2ca", ] > 0 )
+
+sum(GetAssayData(object = low_wt_so, slot = "data")["fgfr1a", ] > 0 )/nrow(low_wt_so@meta.data)
+
+ sum( GetAssayData(object = high_wt_so, slot = "data")["fgfr1a", ] > 0 )/nrow(high_wt_so@meta.data)
+
+sum(GetAssayData(object = low_m_so, slot = "data")["fgfr1a", ] > 0 )/nrow(low_m_so@meta.data)
+
+sum( GetAssayData(object = high_m_so, slot = "data")["fgfr1a", ] > 0 )/nrow(high_m_so@meta.data) 
+ 
+#same analyses on mutants 
+
+sum(GetAssayData(object = low_m_so, slot = "data")["mef2cb", ] > 0 )/nrow(low_m_so@meta.data)
+
+sum( GetAssayData(object = high_m_so, slot = "data")["mef2cb", ] > 0 )/nrow(high_m_so@meta.data)
+ 
+sum(GetAssayData(object = low_m_so, slot = "data")["mef2d", ] > 0 )/nrow(low_m_so@meta.data)
+
+sum( GetAssayData(object = high_m_so, slot = "data")["mef2d", ] > 0 )/nrow(high_m_so@meta.data)
+
+sum(GetAssayData(object = low_m_so, slot = "data")["mef2aa", ] > 0 )/nrow(low_m_so@meta.data)
+
+sum( GetAssayData(object = high_m_so, slot = "data")["mef2aa", ] > 0 )/nrow(high_m_so@meta.data)
+
+sum(GetAssayData(object = low_m_so, slot = "data")["mef2b", ] > 0 )/nrow(low_m_so@meta.data)
+
+sum( GetAssayData(object = high_m_so, slot = "data")["mef2b", ] > 0 )/nrow(high_m_so@meta.data)
+
+sum(GetAssayData(object = low_m_so, slot = "data")["mef2ca", ] > 0 )/nrow(low_m_so@meta.data)
+
+sum( GetAssayData(object = high_m_so, slot = "data")["mef2ca", ] > 0 )/nrow(high_m_so@meta.data)
+
+
+#coexpressed with mef
+sum(GetAssayData(object = low_m_so, slot = "data")["mef2ca", ] > 0 & GetAssayData(object = low_m_so, slot = "data")["mef2cb", ] > 0 )/nrow(low_m_so@meta.data)
+
+sum(GetAssayData(object = high_m_so, slot = "data")["mef2ca", ] > 0 & GetAssayData(object = high_m_so, slot = "data")["mef2cb", ] > 0 )/nrow(high_m_so@meta.data)
+
+sum(GetAssayData(object = low_m_so, slot = "data")["mef2ca", ] > 0 & GetAssayData(object = low_m_so, slot = "data")["mef2d", ] > 0 )/nrow(low_m_so@meta.data)
+
+sum(GetAssayData(object = high_m_so, slot = "data")["mef2ca", ] > 0 & GetAssayData(object = high_m_so, slot = "data")["mef2d", ] > 0 )/nrow(high_m_so@meta.data)
+
+sum(GetAssayData(object = low_m_so, slot = "data")["mef2ca", ] > 0 & GetAssayData(object = low_m_so, slot = "data")["mef2b", ] > 0 )/nrow(low_m_so@meta.data)
+
+sum(GetAssayData(object = high_m_so, slot = "data")["mef2ca", ] > 0 & GetAssayData(object = high_m_so, slot = "data")["mef2b", ] > 0 )/nrow(high_m_so@meta.data)
+
+sum(GetAssayData(object = low_m_so, slot = "data")["mef2ca", ] > 0 & GetAssayData(object = low_m_so, slot = "data")["mef2aa", ] > 0 )/nrow(low_m_so@meta.data)
+
+sum(GetAssayData(object = high_m_so, slot = "data")["mef2ca", ] > 0 & GetAssayData(object = high_m_so, slot = "data")["mef2aa", ] > 0 )/nrow(high_m_so@meta.data)
+
+
+#in mef2ca cells
+sum(GetAssayData(object = low_m_so, slot = "data")["mef2ca", ] > 0 & GetAssayData(object = low_m_so, slot = "data")["mef2cb", ] > 0 )/sum(GetAssayData(object = low_m_so, slot = "data")["mef2ca", ] > 0)
+
+sum(GetAssayData(object = high_m_so, slot = "data")["mef2ca", ] > 0 & GetAssayData(object = high_m_so, slot = "data")["mef2cb", ] > 0 )/ sum(GetAssayData(object = high_m_so, slot = "data")["mef2ca", ] > 0 )
+
+sum(GetAssayData(object = low_m_so, slot = "data")["mef2ca", ] > 0 & GetAssayData(object = low_m_so, slot = "data")["mef2d", ] > 0 )/sum(GetAssayData(object = low_m_so, slot = "data")["mef2ca", ] > 0)
+
+sum(GetAssayData(object = high_m_so, slot = "data")["mef2ca", ] > 0 & GetAssayData(object = high_m_so, slot = "data")["mef2d", ] > 0 )/ sum(GetAssayData(object = high_m_so, slot = "data")["mef2ca", ] > 0 )
+
+sum(GetAssayData(object = low_m_so, slot = "data")["mef2ca", ] > 0 & GetAssayData(object = low_m_so, slot = "data")["mef2aa", ] > 0 )/sum(GetAssayData(object = low_m_so, slot = "data")["mef2ca", ] > 0)
+
+sum(GetAssayData(object = high_m_so, slot = "data")["mef2ca", ] > 0 & GetAssayData(object = high_m_so, slot = "data")["mef2aa", ] > 0 )/ sum(GetAssayData(object = high_m_so, slot = "data")["mef2ca", ] > 0 )
+
+sum(GetAssayData(object = low_m_so, slot = "data")["mef2ca", ] > 0 & GetAssayData(object = low_m_so, slot = "data")["mef2b", ] > 0 )/sum(GetAssayData(object = low_m_so, slot = "data")["mef2ca", ] > 0)
+
+sum(GetAssayData(object = high_m_so, slot = "data")["mef2ca", ] > 0 & GetAssayData(object = high_m_so, slot = "data")["mef2b", ] > 0 )/ sum(GetAssayData(object = high_m_so, slot = "data")["mef2ca", ] > 0 )
+
+```
+
+```{r}
+oldClusteridents <- c("0", "1", "2", "3", '4', '5', '6', '7', '8', '9', '10')
+custom_labels <- c('Dorsal Arch 1', 'Frontonasal 1', 'Frontonasal 2', 'Dorsal Arch 2', 'Ventral Arches 1 & 2', 'Posterior Arches', 'Intermediate', 'Satellite 1', 'Satellite 2', 'Satellite 3', 'Satellite 4')
+unselected.so1@meta.data$seurat_clusters <- plyr::mapvalues(x = unselected.so1@meta.data$seurat_clusters, from = oldClusteridents, to = custom_labels)
+
+names(custom_labels) <- levels(unselected.so1)
+unselected.so1 <- RenameIdents(unselected.so1, custom_labels)
+
+DimPlot(unselected.so1, group.by = "seurat_clusters", split.by = 'treatment')
+
+
+unselected.arches  <- subset(unselected.so1, subset = seurat_clusters == c('Dorsal Arch 1','Dorsal Arch 2', 'Ventral Arches 1 & 2'))
+DimPlot(arches, group.by = "seurat_clusters", split.by = 'treatment')
+library(umap)
+
+number_perCluster.unsel<- table(unselected.so1@meta.data$seurat_clusters, 
+                          unselected.so1@meta.data$treatment)
+number_perCluster<- table(arches@meta.data$seurat_clusters, 
+                          arches@meta.data$treatment)
+number_perCluster.unsel
+
+number_perCluster.sel<- table(selected.so1@meta.data$seurat_clusters, 
+                          selected.so1@meta.data$treatment)
+
+number_perCluster.sel
+
+#Create a tibble of cells in each arch population
+population <- c('Dorsal Arches', 'Ventral Arches', 'Dorsal Arches', 'Ventral Arches')
+Identity <- c('WT', 'WT', 'M', 'M')
+counts <- c(2097, 1447, 3643, 553)
+
+arch_transformation_tibble <- tibble(population, Identity, counts)
+
+arch_transformation_tibble
+
+#calculate percent of cells in each population
+arch_transformation_percents<- arch_transformation_tibble %>% group_by(Identity) %>% mutate(Percent.Cells =  counts / sum(counts) * 100) 
+arch_transformation_percents
+
+# This makes the plot orded WT then M, instead of alphabetical
+arch_transformation_percents$Identity <- factor(arch_transformation_percents$Identity,                                    # Change ordering manually
+                  levels = c("WT", "M"))
+library(ggplot2)
+
+#Use 100% bar chart to visualize loss of ventral cells in mutants 
+ggplot(arch_transformation_percents, aes(x = Identity, y = Percent.Cells, fill = population)) +
+  geom_col(colour = "black", position = "fill") +
+  scale_y_continuous(labels = scales::percent) +
+  scale_fill_brewer(palette = "Pastel1") + order(decreasing = FALSE)
+
+DimPlot(unselected.so1, group.by = "seurat_clusters")
+DimPlot(unselected.so1, group.by = "Phase")
+
+FeaturePlot(unselected.so1, features = c('gbx2'))
+unselected.markers.reg %>% group_by(cluster) %>% slice_max(n = 20, order_by = avg_log2FC)
+
+frontonasal <- FindMarkers(unselected.so1, ident.1 = "Frontonasal 2", ident.2 = 'Frontonasal 1', only.pos = TRUE)
+# view results
+head(frontonasal)
+
+Idents(unselected.so1) <- unselected.so1$treatment
+
+dif_genes_mef <- FindMarkers(unselected.so1, ident.1 = 'Wild Type ', ident.2 = 'Mutant')
+
+FeaturePlot(unselected.so1, features = c('gbx2'), split.by = 'treatment')
+
+saveRDS(unselected.so1, file = "../unselected_so.rds")
+
+
+Idents(arches) <- arches$treatment
+
+dif_genes_mef_arches <- FindMarkers(arches, ident.1 = 'Wild Type ', ident.2 = 'Mutant')
+
+write.csv(dif_genes_mef, 'dif_genes_mef.csv')
+
+
+FeaturePlot(unselected_so, features = c('shox'))
+
+DimPlot(unselected_so, group.by = "seurat_clusters")
+
+
+
+```
+
+
+
+
+
+
+```{r}
+#Make violin plots of paralogs 
+
+library(Seurat)
+library(patchwork)
+library(ggplot2)
+
+library(Seurat)
+library(patchwork)
+library(ggplot2)
+
+## remove the x-axis text and tick
+## plot.margin to adjust the white space between each plot.
+## ... pass any arguments to VlnPlot in Seurat
+modify_vlnplot<- function(obj, 
+                          feature, 
+                          pt.size = 0, 
+                          plot.margin = unit(c(-0.75, 0, -0.75, 0), "cm"),
+                          ...) {
+  p<- VlnPlot(obj, features = feature, pt.size = pt.size, ... )  + 
+    xlab("") + ylab(feature) + ggtitle("") + 
+    theme(legend.position = "none", 
+          plot.title = element_blank(),
+          axis.title.x = element_blank(),
+          axis.text.x = element_blank(), 
+          axis.ticks.x = element_blank(), 
+          axis.title.y = element_text(size = rel(1), angle = 0), 
+          axis.text.y = element_text(size = rel(1)), 
+          plot.margin = plot.margin ) 
+  return(p)
+}
+
+## extract the max value of the y axis
+extract_max<- function(p){
+  ymax<- max(ggplot_build(p)$layout$panel_scales_y[[1]]$range$range)
+  return(ceiling(ymax))
+}
+
+
+## main function
+StackedVlnPlot<- function(obj, features,
+                          pt.size = 0, 
+                          plot.margin = unit(c(-0.75, 0, -0.75, 0), "cm"),
+                          ...) {
+  
+  plot_list<- purrr::map(features, function(x) modify_vlnplot(obj = obj,feature = x, ...))
+  
+  # Add back x-axis title to bottom plot. patchwork is going to support this?
+  plot_list[[length(plot_list)]]<- plot_list[[length(plot_list)]] +
+    theme(axis.text.x=element_text(), axis.ticks.x = element_line())
+  
+  # change the y-axis tick to only max value 
+  ymaxs<- purrr::map_dbl(plot_list, extract_max)
+  plot_list<- purrr::map2(plot_list, ymaxs, function(x,y) x + 
+                            scale_y_continuous(breaks = c(y)) + 
+                            expand_limits(y = y))
+
+  p<- patchwork::wrap_plots(plotlist = plot_list, ncol = 1)
+  return(p)
+}
+
+human_colors_list <- c("navy", "forestgreen", "darkorange2",  "orchid", "gold", "gray")
+paralogs <- c('mef2ca', 'mef2cb', 'mef2d', 'mef2b', 'mef2aa', 'mef2ab')
+
+VlnPlot(unselected_so, idents = c('Dorsal Arch 1', 'Dorsal Arch 2', 'Ventral Arches 1 & 2'), features = paralogs, same.y.lims = TRUE)
+
+StackedVlnPlot(unselected.so1, features = paralogs,
+     idents = c('Dorsal Arch 1', 'Dorsal Arch 2', 'Ventral Arches 1 & 2'))
+
+VlnPlot(unselected_so, features = c('dlx5a'), split.by = "seurat_clusters", same.y.lims = TRUE)
+
+FeaturePlot(unselected_so, features = "prrx1b")
+
+
+saveRDS(unselected.so1, file = "unselected.rds")
+saveRDS(selected.so1, file = "selected.rds")
+
+DimPlot(unselected, group.by = "seurat_clusters", split.by = "treatment")
+DimPlot(selected, group.by = "seurat_clusters", split.by = "treatment")
+
+my_cols <- c('Dorsal arch 1'= '#F8766D', 'Frontonasal 1' = '#CD9600', 'Frontonasal 2' = '#7CAE00', 'Ventral arches 1 & 2' = '#00C19A', 'Dorsal arch 2' = '#E68613', 'Posterior arches' = '#0CB702', 'Arch 1 Frontonasal boundary' = '#00B8E7', 'Neuronal' = '#C77CFF', 'Skin' = '#FF61CC', 'Pigment'= '#FF68A1')
+DimPlot(unselected, group.by = "seurat_clusters", split.by = 'treatment', cols = my_cols)
+
+unselected_arch <- subset(unselected.so1, idents = c('Dorsal arch 1', 'Dorsal arch 2', 'Ventral arches 1 & 2'))
+
+selected_arch <- subset(selected.so1, idents = c('Dorsal arch 1', 'Dorsal arch 2', 'Ventral arches 1 & 2'))
+
+DimPlot(unselected_arch, group.by = "seurat_clusters", split.by = 'treatment', cols = my_cols)
+DimPlot(selected_arch, group.by = "seurat_clusters", split.by = 'treatment', cols = my_cols)
+
+```
+```{r}
+#subcluster arches 
+
+unselected_arch_one <- RenameIdents(unselected_arch, 'Dorsal arch 1' = 'arches', 'Dorsal arch 2' = 'arches', 'Ventral arches 1 & 2' = 'arches')
+
+
+
+unselected_arch_one <- FindNeighbors(unselected_arch_one, graph.name = 'test', dims = 1:20)
+
+unselected_arch_one <- FindSubCluster(unselected_arch_one, cluster = 'arches',
+  graph.name = 'test',
+  subcluster.name = "sub.cluster",
+  resolution = 1,
+  algorithm = 1
+)
+
+DimPlot(unselected_arch_one, group.by = "sub.cluster", split.by = 'treatment', reduction = "umap")
+
+unselected_arch_one <- SetIdent(unselected_arch_one, value = unselected_arch_one@meta.data$sub.cluster)
+
+Idents(unselected_arch_one) <- unselected_arch_one@meta.data$sub.cluster
+
+unsel_subcluster_markers <- FindAllMarkers(unselected_arch_one)
+
+write.csv(unsel_subcluster_markers, 'subcluster_markers.csv' )
+
+Idents(unselected_arch_one)
+unselected_arch_one <- RenameIdents(unselected_arch_one, 'arches_0' = 'Dorsal arch 2', 'arches_1' = 'Anterior Dorsal arch 1', 'arches_2' = 'Posterior Dorsal arch 1', 'arches_3' = 'Ventral arch 2', 'arches_4' = 'Dorsal arch 2', 'arches_5' = 'Ventral-Intermediate arch 2', 'arches_6' = 'Posterior Dorsal arch 1', 'arches_7' = 'Ventral arch 1', 'arches_8' = 'Dorsal-Intermediate arch 2', 'arches_9' = 'Intermediate arch 1', 'arches_10' = 'Mitotic cells', 'arches_11' = 'Mitotic cells')
+
+unselected_arch_one$sub.cluster <- Idents(unselected_arch_one)
+
+DimPlot(unselected_arch_one, group.by = "sub.cluster", split.by = 'treatment', reduction = "umap")
+
+number_perCluster.unsel.sub<- table(unselected_arch_one@meta.data$sub.cluster, 
+                          unselected_arch_one@meta.data$treatment)
+
+number_perCluster.unsel.sub
+
+number_perCluster.sel.sub<- table(selected_arch_one@meta.data$sel.sub.cluster, 
+                          selected_arch_one@meta.data$treatment)
+
+number_perCluster.sel.sub
+
+##Visualize the main object without choosing meta data to see if it worked.
+DimPlot(unselected_arch_one, reduction = "umap", split.by = 'treatment', cols = my_subcluster_cols)
+
+
+##Use FindAllMarkers on your main Seurat Object
+arch.sub.unsel.markers <- FindAllMarkers(unselected_arch_one, only.pos = TRUE, min.pct = 0.1, logfc.threshold = 0.25)
+
+FeaturePlot(selected_arch_one, features = "prrx1a", split.by = "treatment" )
+
+selected_arch_one <- RenameIdents(selected_arch, 'Dorsal arch 1' = 'arches', 'Dorsal arch 2' = 'arches', 'Ventral arches 1 & 2' = 'arches')
+
+VlnPlot(selected_arch_one, features = c('barx1'), same.y.lims = TRUE)
+
+FeaturePlot(selected_arch, features = c('prrx1b'), split.by = "treatment")
+
+selected_arch_one <- FindNeighbors(selected_arch_one, graph.name = 'test', dims = 1:20)
+
+selected_arch_one <- FindSubCluster(selected_arch_one, cluster = 'arches',
+  graph.name = 'test',
+  subcluster.name = "sel.sub.cluster",
+  resolution = 0.8,
+  algorithm = 1
+)
+
+selected_arch_one <- SetIdent(selected_arch_one, value = selected_arch_one@meta.data$sel.sub.cluster)
+
+sel_subcluster_markers <- FindAllMarkers(selected_arch_one)
+
+DimPlot(selected_arch_one, group.by = "sel.sub.cluster", split.by = 'treatment', reduction = "umap")
+
+
+Idents(selected_arch_one) <- selected_arch_one@meta.data$sel.sub.cluster
+
+sel_subcluster_markers <- FindAllMarkers(selected_arch_one)
+
+Idents(selected_arch_one)
+selected_arch_one <- RenameIdents(selected_arch_one, 'arches_0' = 'Anterior Dorsal arch 1', 'arches_1' = 'Ventral arch 2', 'arches_2' = 'Dorsal-Intermediate arch 2', 'arches_3' = 'Dorsal arch 2', 'arches_4' = 'Dorsal arch 2', 'arches_5' = 'Posterior Dorsal arch 1', 'arches_6' = 'Ventral arch 1', 'arches_7' = 'Mitotic cells', 'arches_8' = 'Intermediate arch 1', 'arches_9' = 'Mitotic cells', 'arches_10' = 'Anterior Dorsal arch 1', 'arches_11' = 'Ventral-Intermediate arch 2','arches_12' = 'Dorsal arch 2', 'arches_13' = 'Dorsal-Intermediate arch 2')
+
+selected_arch_one$sel.sub.cluster <- Idents(selected_arch_one)
+
+DimPlot(selected_arch_one, group.by = "sel.sub.cluster", split.by = 'treatment', reduction = "umap", cols = my_subcluster_cols)
+
+my_subcluster_cols <- c('Anterior Dorsal arch 1' = 'lightpink', 'Posterior Dorsal arch 1' = '#F8766D', 'Intermediate arch 1' = '#C77CFF', 'Ventral arch 1' = '#00A9FF', 'Ventral arch 2' = '#00C19A', 'Ventral-Intermediate arch 2' = '#0CB702', 'Dorsal-Intermediate arch 2' = '#ABA300', 'Dorsal arch 2' = '#E68613', 'Mitotic cells' = '#A3A3A3')
+
+vln_cols <- c('Low_WT'= 'light blue', 'Low_M' = 'dark blue', 'High_WT' = 'salmon', 'High_M' = 'dark red')
+
+Idents(selected_arch_one) <- "sel.sub.cluster"
+
+VlnPlot(selected_arch_one, cols = vln_cols, split.by = c("treatment") , features = c('gsc'), same.y.lims = TRUE, pt.size = 0)
+
+FeaturePlot(unselected.so1, features = c('alx4a'), split.by = 'treatment')
+
+FeaturePlot(alx_regressed_so, features = c('mef2ca'))
+
+scale_colour_gradientn(colors = c("lightgrey", "blue", "red"))
+                       
+write.csv(sel_subcluster_markers, file = "subclustermarkers.csv")
+write.csv(unsel_subcluster_markers, file = "unselsubclustermarkers.csv")
+
+Idents(selected_arch_one) <- selected_arch_one@meta.data$treatment
+
+
+de_genes_m_arch <- FindMarkers(
+  selected_arch_one,
+  ident.1 = "Low_M",     # condition of interest
+  ident.2 = "High_M",     # reference condition
+  logfc.threshold = 0.0,  # minimum log2 fold change to test
+  min.pct = 0.05,           # genes expressed in at least 10% of cells
+  test.use = "wilcox"      # default test (can use "MAST", "DESeq2", etc.)
+)
+
+head(de_genes_m_arch)
+library(ggplot2)
+library(ggrepel)
+
+de_genes_m_arch$gene <- rownames(de_genes_m_arch)
+
+head(de_genes_m_arch)
+top_genes_m_arch <- de_genes_m_arch %>%
+  arrange(p_val_adj) %>%
+  head(20) 
+
+head(top_genes_m_arch)
+write.csv(de_genes_m_arch, 'selected_degs_m_arch.csv')
+
+ggplot(de_genes_m_arch, aes(x = avg_log2FC, y = -log10(p_val_adj))) +
+  geom_point(aes(color = p_val_adj < 0.05 & abs(avg_log2FC) > 0.5)) +
+  scale_color_manual(values = c("grey", "red")) +
+  theme_minimal() +
+   geom_text_repel(
+    data = top_genes_m_arch,
+    aes(label = gene),
+    size = 3,
+    max.overlaps = 20
+  ) +
+  labs(
+    x = "Average log2 fold change",
+    y = "-log10(Adjusted p-value)",
+    title = "Volcano plot: High vs Low M arch"
+  )
+
+
+de_genes_wt_arch <- FindMarkers(
+  selected_arch_one,
+  ident.1 = "Low_WT",     # condition of interest
+  ident.2 = "High_WT",     # reference condition
+  logfc.threshold = 0.0,  # minimum log2 fold change to test
+  min.pct = 0.05,           # genes expressed in at least 10% of cells
+  test.use = "wilcox"      # default test (can use "MAST", "DESeq2", etc.)
+)
+head(de_genes_wt_arch)
+library(ggplot2)
+library(ggrepel)
+
+
+de_genes_wt_arch$gene <- rownames(de_genes_wt_arch)
+head(de_genes_wt_arch)
+top_genes_wt_arch <- de_genes_wt_arch %>%
+  arrange(p_val_adj) %>%
+  head(20) 
+
+head(top_genes_wt_arch)
+write.csv(de_genes_wt_arch, 'selected_degs_wt_arch.csv')
+
+ggplot(de_genes_wt_arch, aes(x = avg_log2FC, y = -log10(p_val_adj))) +
+  geom_point(aes(color = p_val_adj < 0.05 & abs(avg_log2FC) > 0.5)) +
+  scale_color_manual(values = c("grey", "red")) +
+  theme_minimal() +
+   geom_text_repel(
+    data = top_genes_m_arch,
+    aes(label = gene),
+    size = 3,
+    max.overlaps = 20
+  ) +
+  labs(
+    x = "Average log2 fold change",
+    y = "-log10(Adjusted p-value)",
+    title = "Volcano plot: High vs Low WT arch"
+  )
+
+
+selected_arch_vln <- RenameIdents(selected_arch, 'Dorsal arch 1' = 'arches', 'Dorsal arch 2' = 'arches', 'Ventral arches 1 & 2' = 'arches')
+
+ selected_arch_vln$treatment <- factor(selected_arch_vln$treatment, levels = c("Low_WT", "High_WT", "Low_M", "High_M"))
+ 
+vln_cols <- c('Low_WT'= 'light blue', 'High_WT' = 'salmon', 'Low_M' = 'dark blue', 'High_M' = 'dark red') 
+ 
+VlnPlot(selected_arch_one, cols = vln_cols, split.by = 'treatment' , features = c('dlx5a'), same.y.lims = TRUE, pt.size = .1)
+
+saveRDS(unselected_arch_one, "unselected_arch_subclustered.rds")
+
+```
+```{r}
+
+
+saveRDS(selected_arch_one, file = "../selected_arches.rds")
+
+arch_m_sel <- subset(selected_arch_one, idents = c("Low_M", "High_M"))
+
+aggr_sel_m <- AggregateExpression(arch_m_sel, assays = "RNA", return.seurat = T, group.by = c("ident"))
+
+Idents(aggr_sel_m) <- "treatment"
+
+bulk.sel <- FindMarkers(object = aggr_sel_m, 
+                         ident.1 = "Low_M", 
+                         ident.2 = "High_M",
+                         test.use = "DESeq2")
+head(bulk.mono.de, n = 15)
+
+library(Seurat)
+library(tidyverse)
+library(DESeq2)
+library(pheatmap)
+library(EnhancedVolcano)
+library(RColorBrewer)
+library(cowplot)
+library(dplyr)
+library(ggrepel)
+
+meta_columns <- c("treatment", "arch_group")
+meta <- selected_arch_one@meta.data %>%
+            select(meta_columns) %>%
+            unique() %>%
+            remove_rownames()
+
+meta
+
+bulk <- AggregateExpression(
+            selected_arch_one,
+            return.seurat = TRUE,
+            assays = "RNA",
+            group.by = c("treatment")
+)
+tail(Cells(bulk))
+
+
+n_cells <- selected_arch_one@meta.data %>% 
+              dplyr::count(treatment) 
+n_cells$sample <- str_replace(n_cells$treatment, "_", "-")
+
+meta_bulk <- left_join(bulk@meta.data, n_cells)
+rownames(meta_bulk) <- meta_bulk$orig.ident
+bulk@meta.data <- meta_bulk
+
+# Turn condition into a factor
+bulk$treatment <- factor(bulk$treatment, levels=c("Low_WT", "Low_M", "High_WT", "High_M"))
+
+bulk@meta.data %>% head()
+
+FeaturePlot(selected_arch_one, features = c('hsp70.2'), split.by = 'treatment')
+```
+
+```{r}
+
+unselected_merged_aa <- RenameIdents(unselected.so1, 'Dorsal arch 1' = 'arches', 'Dorsal arch 2' = 'arches', 'Ventral arches 1 & 2' = 'arches')
+
+unselected_merged_aa <- FindNeighbors(unselected_merged_aa, graph.name = 'test', dims = 1:20)
+
+unselected_merged_aa <- FindSubCluster(unselected_merged_aa, cluster = 'arches',
+  graph.name = 'test',
+  subcluster.name = "sub.cluster",
+  resolution = 1,
+  algorithm = 1
+)
+
+DimPlot(unselected_merged_aa, group.by = "sub.cluster", split.by = 'treatment', reduction = "umap")
+
+
+selected_merged_aa <- RenameIdents(selected.so1, 'Dorsal arch 1' = 'arches', 'Dorsal arch 2' = 'arches', 'Ventral arches 1 & 2' = 'arches')
+
+selected_merged_aa <- FindNeighbors(selected_merged_aa, graph.name = 'test', dims = 1:20)
+
+selected_merged_aa <- FindSubCluster(selected_merged_aa, cluster = 'arches',
+  graph.name = 'test',
+  subcluster.name = "sub.cluster",
+  resolution = .8,
+  algorithm = 1
+)
+
+DimPlot(unselected.arch, group.by = "sub.cluster", split.by = 'treatment', reduction = "umap")
+
+FeaturePlot(selected_arch_one, features = c('prrx1a'), split.by = 'treatment')
+
+FeaturePlot(object = subset(unselected_arch_one, subset = treatment == "Wild Type "), features = c('smad6a'), split.by = 'treatment')
+
+```
+
+
+
+
+Note that the `echo = FALSE` parameter was added to the code chunk to prevent printing of the R code that generated the plot.
