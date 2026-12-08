@@ -1,0 +1,216 @@
+---
+title: "Bootstrap 95% confidence intervals for scRNA-seq effect sizes"
+author: "Nicole Moss"
+output:
+  html_document:
+    toc: true
+params:
+  # Seurat object with a log-normalized RNA assay and a genotype/group column
+  rds_path: "selected_arches.rds"
+  group_col: "treatment"
+  groups: !r c("Low_WT", "Low_M", "High_WT", "High_M")
+  n_boot: 1000        # bootstrap resamples
+  seed: 1
+  cores: 4            
+  lfc_pct: 10         # log2FC threshold, as a % change in mean expression
+  min_dpct: 10        # threshold for the change in % cells expressing (percentage points)
+  min_pct: 10         # gene must be detected in >= this % of cells in at least one group
+  out_csv: "effect_sizes_bootstrap_CI.csv"
+---
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE)
+library(Seurat)
+library(matrixStats)
+```
+
+## Overview
+
+For every gene and each pairwise comparison of groups, this report computes:
+
+1. **log2 fold change (log2FC)** in mean expression, using Seurat's
+   `FoldChange()`.
+2. **Change in % cells expressing** (cells with >= 1 UMI).
+3. **95% confidence intervals (CIs)** for both log2FC and % cells expressing, by nonparametric bootstrap.
+
+### How the CIs are calculated
+
+Each group's cells are resampled **with replacement**, keeping the group's
+original number of cells. Because cells are put back after each draw, a
+resample contains some cells more than once and leaves others out (about 37%),
+so every resample is a slightly different mix of the same cells.
+`FoldChange()` is recalculated on each of `r params$n_boot` resamples, and the
+95% CI is the 2.5th to 97.5th percentile of those values (percentile
+bootstrap). Groups are resampled independently, and the same resamples are used for every
+gene and every comparison.
+
+Each group here is **one pooled library**, so cells are the only unit that can
+be resampled. The CIs reflect **cell-to-cell sampling variation only**. They do
+not include variation between animals, pools or libraries, and library and
+group are fully confounded. The CIs are therefore lower bounds on the true
+uncertainty, and no p-values are reported.
+
+## Load data
+
+```{r load}
+obj <- readRDS(params$rds_path)
+assay <- obj[["RNA"]]
+grp <- as.character(obj@meta.data[[params$group_col]])
+groups <- params$groups
+stopifnot(all(groups %in% grp))
+
+cells_by_group <- lapply(setNames(groups, groups), function(g) colnames(obj)[grp == g])
+n_cells <- lengths(cells_by_group)
+n_cells
+genes <- rownames(obj)
+length(genes)
+```
+
+## Comparisons and thresholds
+
+log2FC is the **first group relative to the second**. For LogNormalize data,
+Seurat v5 `FoldChange()` computes, for each group,
+
+  log2( (sum over cells of expm1(log-normalized expression) + 1) / number of cells )
+
+i.e. the log2 of the group's mean normalized expression (counts per 10,000,
+un-logged), with a pseudocount of 1 added to the sum. The log2FC is the
+difference between the two groups. **All** cells in each group enter the
+mean, including those with zero counts; % cells expressing (`pct.1`, `pct.2`)
+is the fraction of cells with >= 1 UMI, rounded by Seurat to 3 decimals.
+
+```{r contrasts}
+contrasts <- list(
+  LowWT_vs_HighWT = c("Low_WT", "High_WT"),
+  LowM_vs_HighM   = c("Low_M",  "High_M"),
+  LowM_vs_LowWT   = c("Low_M",  "Low_WT"),
+  HighM_vs_HighWT = c("High_M", "High_WT")
+)
+
+# A 10% change in mean expression = |log2(1.1)| = 0.138
+lfc_thresh <- log2(1 + params$lfc_pct / 100)
+lfc_thresh
+
+fc <- function(c1, c2) FoldChange(assay, cells.1 = c1, cells.2 = c2, slot = "data")
+```
+
+## Point estimates
+
+```{r point}
+point <- lapply(contrasts, function(cc) fc(cells_by_group[[cc[1]]], cells_by_group[[cc[2]]]))
+avg <- AverageExpression(obj, group.by = params$group_col, layer = "data")$RNA
+colnames(avg) <- gsub("-", "_", colnames(avg))
+```
+
+## Bootstrap
+
+The resampled cell indices are drawn once, up front, so every gene and
+comparison uses the same `r params$n_boot` resamples and the result is
+reproducible from the seed.
+
+```{r resamples}
+set.seed(params$seed)
+resamples <- lapply(cells_by_group, function(cells) {
+  n <- length(cells)
+  replicate(params$n_boot, sample.int(n, n, replace = TRUE))
+})
+boot_cells <- function(g, b) cells_by_group[[g]][resamples[[g]][, b]]
+```
+
+Recalculate `FoldChange()` on every resample:
+
+```{r}
+boot <- lapply(seq_len(params$n_boot), function(b) {
+  lapply(contrasts, function(cc) {
+    r <- fc(boot_cells(cc[1], b), boot_cells(cc[2], b))
+    cbind(lfc = r$avg_log2FC, dpct = 100 * (r$pct.1 - r$pct.2))
+  })
+})
+
+boot_mat <- function(cn, col) vapply(boot, function(x) x[[cn]][, col], numeric(length(genes)))
+qlo <- function(m) rowQuantiles(m, probs = 0.025)
+qhi <- function(m) rowQuantiles(m, probs = 0.975)
+```
+
+## Build the table
+
+```{r table}
+res <- data.frame(gene = genes)
+
+# Total cells per group, once, at the start of the table
+for (g in groups) res[[paste0(g, "_n_cells")]] <- n_cells[[g]]
+
+# Per-group detection and mean expression
+counts <- GetAssayData(obj, assay = "RNA", layer = "counts")[genes, ]
+n_expr <- lapply(cells_by_group, function(cells) Matrix::rowSums(counts[, cells] > 0))
+rm(counts)
+# % expressing as Seurat reports it (pct.1 / pct.2 from FoldChange, rounded to 3 decimals)
+grp_pct <- list(Low_M   = point$LowM_vs_LowWT$pct.1,
+                Low_WT  = point$LowM_vs_LowWT$pct.2,
+                High_M  = point$HighM_vs_HighWT$pct.1,
+                High_WT = point$HighM_vs_HighWT$pct.2)
+for (g in groups) {
+  res[[paste0(g, "_n_expr")]]    <- n_expr[[g]]
+  res[[paste0(g, "_pct_expr")]]  <- 100 * grp_pct[[g]]
+  res[[paste0(g, "_mean_expr")]] <- avg[genes, g]
+}
+
+lfc_boot <- list(); dpct_boot <- list()
+for (cn in names(contrasts)) {
+  lfc  <- boot_mat(cn, "lfc");  lfc_boot[[cn]]  <- lfc
+  dpct <- boot_mat(cn, "dpct"); dpct_boot[[cn]] <- dpct
+  a <- contrasts[[cn]][1]; b <- contrasts[[cn]][2]
+
+  res[[paste0(cn, "_log2FC")]]       <- point[[cn]]$avg_log2FC
+  res[[paste0(cn, "_log2FC_lo")]]    <- qlo(lfc)
+  res[[paste0(cn, "_log2FC_hi")]]    <- qhi(lfc)
+  res[[paste0(cn, "_pct_change")]]   <- 100 * (2^point[[cn]]$avg_log2FC - 1)
+  res[[paste0(cn, "_delta_pct")]]    <- 100 * (point[[cn]]$pct.1 - point[[cn]]$pct.2)
+  res[[paste0(cn, "_delta_pct_lo")]] <- qlo(dpct)
+  res[[paste0(cn, "_delta_pct_hi")]] <- qhi(dpct)
+
+  # Only genes detected in >= min_pct of cells in at least one group can pass
+  expressed <- pmax(res[[paste0(a, "_pct_expr")]], res[[paste0(b, "_pct_expr")]]) >= params$min_pct
+  res[[paste0(cn, "_min_pct_pass")]] <- expressed
+  # log2FC passes: whole CI beyond +/- lfc_thresh
+  res[[paste0(cn, "_lfc_pass")]] <- expressed &
+    (res[[paste0(cn, "_log2FC_lo")]] > lfc_thresh | res[[paste0(cn, "_log2FC_hi")]] < -lfc_thresh)
+  # % cells expressing passes: >= min_dpct points and CI excludes 0
+  res[[paste0(cn, "_dpct_pass")]] <- expressed &
+    abs(res[[paste0(cn, "_delta_pct")]]) >= params$min_dpct &
+    (res[[paste0(cn, "_delta_pct_lo")]] > 0 | res[[paste0(cn, "_delta_pct_hi")]] < 0)
+}
+
+# Does the mutant effect differ between lines? (Low_M vs Low_WT) - (High_M vs High_WT),
+# with a CI from the same resamples
+d <- lfc_boot$LowM_vs_LowWT - lfc_boot$HighM_vs_HighWT
+res$MutEffect_Low_minus_High    <- res$LowM_vs_LowWT_log2FC - res$HighM_vs_HighWT_log2FC
+res$MutEffect_Low_minus_High_lo <- qlo(d)
+res$MutEffect_Low_minus_High_hi <- qhi(d)
+d <- dpct_boot$LowM_vs_LowWT - dpct_boot$HighM_vs_HighWT
+res$MutEffect_dpct_Low_minus_High    <- res$LowM_vs_LowWT_delta_pct - res$HighM_vs_HighWT_delta_pct
+res$MutEffect_dpct_Low_minus_High_lo <- qlo(d)
+res$MutEffect_dpct_Low_minus_High_hi <- qhi(d)
+rm(boot, lfc_boot, dpct_boot, d); invisible(gc())
+
+write.csv(res, params$out_csv, row.names = FALSE)
+dim(res)
+```
+
+## Column guide
+
+| Column | Meaning |
+|---|---|
+| `<group>_n_cells` | total cells in the group |
+| `<group>_n_expr` | cells with >= 1 UMI for the gene |
+| `<group>_pct_expr` | % of cells with >= 1 UMI |
+| `<group>_mean_expr` | mean normalized expression over all cells (Seurat `AverageExpression`) |
+| `<comparison>_log2FC` (`_lo`, `_hi`) | Seurat `avg_log2FC`, first vs second group, with 95% bootstrap CI |
+| `<comparison>_pct_change` | log2FC as a % change in mean expression, 100 x (2^log2FC - 1) |
+| `<comparison>_delta_pct` (`_lo`, `_hi`) | change in % cells expressing (percentage points), with 95% CI |
+| `<comparison>_min_pct_pass` | gene detected in >= `r params$min_pct`% of cells in at least one of the two groups |
+| `<comparison>_lfc_pass` | `_min_pct_pass` and the whole log2FC CI lies beyond +/-`r round(lfc_thresh, 3)` (> `r params$lfc_pct`% change) |
+| `<comparison>_dpct_pass` | `_min_pct_pass`, \|change in % cells\| >= `r params$min_dpct` points, and its CI excludes 0 |
+| `MutEffect_Low_minus_High` (`_lo`, `_hi`) | (Low_M vs Low_WT log2FC) minus (High_M vs High_WT log2FC), with 95% CI |
+| `MutEffect_dpct_Low_minus_High` (`_lo`, `_hi`) | the same difference for the change in % cells expressing, with 95% CI |
+
